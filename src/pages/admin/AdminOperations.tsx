@@ -8,6 +8,7 @@ import {
   IndianRupee,
   Megaphone,
   Plus,
+  Search,
   Users
 } from "lucide-react";
 import {
@@ -46,9 +47,21 @@ export const AdminOperations: React.FC = () => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
+  // Live search & filters
+  const [rfqSearch, setRfqSearch] = useState("");
+  const [rfqStatusFilter, setRfqStatusFilter] = useState("");
+  const [supSearch, setSupSearch] = useState("");
+  const [leadSearch, setLeadSearch] = useState("");
+  const [leadStageFilter, setLeadStageFilter] = useState("");
+
   // Operator assignment modal
   const [assignRfq, setAssignRfq] = useState<Rfq | null>(null);
   const [operatorInput, setOperatorInput] = useState("");
+
+  // Lead edit modal
+  const [editLead, setEditLead] = useState<Lead | null>(null);
+  const [leadStageInput, setLeadStageInput] = useState("NEW");
+  const [leadNotesInput, setLeadNotesInput] = useState("");
 
   // Supplier modal
   const [supModalOpen, setSupModalOpen] = useState(false);
@@ -146,10 +159,17 @@ export const AdminOperations: React.FC = () => {
     }
   };
 
-  const handleUpdateLead = async (leadId: string, stage: string, notes: string) => {
+  const handleSaveLeadEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editLead) return;
     try {
-      await api.updateLeadStage({ lead_id: leadId, stage, notes });
-      showToast("Lead stage updated.", "success");
+      await api.updateLeadStage({
+        lead_id: editLead.lead_id,
+        stage: leadStageInput,
+        notes: leadNotesInput
+      });
+      showToast("Lead stage & interview notes saved.", "success");
+      setEditLead(null);
       await loadAll();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lead update failed", "error");
@@ -203,6 +223,35 @@ export const AdminOperations: React.FC = () => {
     );
   }
 
+  const filteredRfqs = rfqs.filter((r) => {
+    if (rfqStatusFilter && r.status !== rfqStatusFilter) return false;
+    if (rfqSearch.trim()) {
+      const q = rfqSearch.trim().toLowerCase();
+      return (
+        r.rfq_code.toLowerCase().includes(q) ||
+        r.title.toLowerCase().includes(q) ||
+        r.category.toLowerCase().includes(q) ||
+        r.delivery_city.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const filteredSuppliers = suppliers.filter((s) => {
+    if (!supSearch.trim()) return true;
+    const q = supSearch.trim().toLowerCase();
+    return `${s.company_name} ${s.city} ${s.categories} ${s.email}`.toLowerCase().includes(q);
+  });
+
+  const filteredLeads = leads.filter((l) => {
+    if (leadStageFilter && l.stage !== leadStageFilter) return false;
+    if (leadSearch.trim()) {
+      const q = leadSearch.trim().toLowerCase();
+      return `${l.company_name} ${l.contact_name} ${l.email} ${l.notes}`.toLowerCase().includes(q);
+    }
+    return true;
+  });
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -242,61 +291,97 @@ export const AdminOperations: React.FC = () => {
 
       {/* TAB 1: RFQs & TASK ALLOCATION */}
       {tab === "rfqs" && (
-        <div className="card-surface overflow-x-auto">
-          <table className="w-full text-left text-sm border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                <th className="py-3 px-4">Code</th>
-                <th className="py-3 px-4">Title & Category</th>
-                <th className="py-3 px-4">Company ID</th>
-                <th className="py-3 px-4">Assigned Operator</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rfqs.map((r) => (
-                <tr key={r.rfq_id}>
-                  <td className="py-3 px-4 font-mono text-xs font-bold text-brand-700">
-                    {r.rfq_code}
-                  </td>
-                  <td className="py-3 px-4">
-                    <p className="font-semibold text-slate-900">{r.title}</p>
-                    <p className="text-xs text-slate-500">
-                      {r.category} • {r.delivery_city}
-                    </p>
-                  </td>
-                  <td className="py-3 px-4 font-mono text-xs text-slate-500">{r.company_id}</td>
-                  <td className="py-3 px-4 text-xs">
-                    {r.assigned_operator_id || <span className="text-amber-600">Unassigned</span>}
-                  </td>
-                  <td className="py-3 px-4"><StatusBadge status={r.status} /></td>
-                  <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAssignRfq(r);
-                        setOperatorInput(r.assigned_operator_id || "");
-                      }}
-                      className="btn-secondary py-1 px-2.5 text-xs"
-                    >
-                      Assign
-                    </button>
-                    <Link to={`/app/rfqs/${r.rfq_id}`} className="btn-primary py-1 px-2.5 text-xs">
-                      Assist <ArrowRight className="w-3 h-3" />
-                    </Link>
-                  </td>
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="search"
+                className="input-field pl-9 py-2 text-xs"
+                placeholder="Search RFQ code, title, category, city..."
+                value={rfqSearch}
+                onChange={(e) => setRfqSearch(e.target.value)}
+              />
+            </div>
+            <select
+              className="input-field py-2 text-xs sm:w-48"
+              value={rfqStatusFilter}
+              onChange={(e) => setRfqStatusFilter(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              <option value="DRAFT">DRAFT</option>
+              <option value="OPEN">OPEN</option>
+              <option value="EVALUATING">EVALUATING</option>
+              <option value="PO_ISSUED">PO_ISSUED</option>
+              <option value="COMPLETED">COMPLETED</option>
+            </select>
+          </div>
+          <div className="card-surface overflow-x-auto">
+            <table className="w-full text-left text-sm border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <th className="py-3 px-4">Code</th>
+                  <th className="py-3 px-4">Title & Category</th>
+                  <th className="py-3 px-4">Company ID</th>
+                  <th className="py-3 px-4">Assigned Operator</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRfqs.map((r) => (
+                  <tr key={r.rfq_id}>
+                    <td className="py-3 px-4 font-mono text-xs font-bold text-brand-700">
+                      {r.rfq_code}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="font-semibold text-slate-900">{r.title}</p>
+                      <p className="text-xs text-slate-500">
+                        {r.category} • {r.delivery_city}
+                      </p>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-500">{r.company_id}</td>
+                    <td className="py-3 px-4 text-xs">
+                      {r.assigned_operator_id || <span className="text-amber-600">Unassigned</span>}
+                    </td>
+                    <td className="py-3 px-4"><StatusBadge status={r.status} /></td>
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignRfq(r);
+                          setOperatorInput(r.assigned_operator_id || "");
+                        }}
+                        className="btn-secondary py-1 px-2.5 text-xs"
+                      >
+                        Assign
+                      </button>
+                      <Link to={`/app/rfqs/${r.rfq_id}`} className="btn-primary py-1 px-2.5 text-xs">
+                        Assist <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {/* TAB 2: SUPPLIER MASTER */}
       {tab === "suppliers" && (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row justify-between gap-3">
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="search"
+                className="input-field pl-9 py-2 text-xs"
+                placeholder="Search supplier, city, category..."
+                value={supSearch}
+                onChange={(e) => setSupSearch(e.target.value)}
+              />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -335,7 +420,7 @@ export const AdminOperations: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {suppliers.map((s) => (
+                {filteredSuppliers.map((s) => (
                   <tr key={s.supplier_id}>
                     <td className="py-3 px-4">
                       <p className="font-bold text-slate-900">{s.company_name}</p>
@@ -420,21 +505,42 @@ export const AdminOperations: React.FC = () => {
           </div>
 
           <div className="card-surface overflow-x-auto">
-            <div className="p-4 border-b border-slate-200">
+            <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h2 className="text-base font-bold text-slate-900">Pilot Leads & Validation Funnel</h2>
+              <div className="flex gap-2">
+                <input
+                  type="search"
+                  className="input-field py-1.5 text-xs w-48"
+                  placeholder="Search lead or notes..."
+                  value={leadSearch}
+                  onChange={(e) => setLeadSearch(e.target.value)}
+                />
+                <select
+                  className="input-field py-1.5 text-xs w-36"
+                  value={leadStageFilter}
+                  onChange={(e) => setLeadStageFilter(e.target.value)}
+                >
+                  <option value="">All Stages</option>
+                  <option value="NEW">NEW</option>
+                  <option value="INTERVIEWED">INTERVIEWED</option>
+                  <option value="PILOT_RFQ">PILOT RFQ</option>
+                  <option value="CONVERTED">CONVERTED</option>
+                  <option value="LOST">LOST</option>
+                </select>
+              </div>
             </div>
             <table className="w-full text-left text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                   <th className="py-2.5 px-4">Company & Contact</th>
                   <th className="py-2.5 px-4">Spend Band</th>
-                  <th className="py-2.5 px-4">Source / Ref</th>
+                  <th className="py-2.5 px-4">Interview / Pilot Notes</th>
                   <th className="py-2.5 px-4">Stage</th>
-                  <th className="py-2.5 px-4 text-right">Move Stage</th>
+                  <th className="py-2.5 px-4 text-right">Update</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {leads.map((l) => (
+                {filteredLeads.map((l) => (
                   <tr key={l.lead_id}>
                     <td className="py-3 px-4">
                       <p className="font-semibold text-slate-900">{l.company_name}</p>
@@ -443,22 +549,22 @@ export const AdminOperations: React.FC = () => {
                       </p>
                     </td>
                     <td className="py-3 px-4 text-xs">{l.monthly_spend_band}</td>
-                    <td className="py-3 px-4 text-xs">
-                      {l.source} {l.referral_code ? `(${l.referral_code})` : ""}
+                    <td className="py-3 px-4 text-xs text-slate-600 max-w-xs truncate">
+                      {l.notes || "—"}
                     </td>
                     <td className="py-3 px-4"><StatusBadge status={l.stage} /></td>
                     <td className="py-3 px-4 text-right">
-                      <select
-                        className="input-field py-1 px-2 text-xs w-36 inline-block"
-                        value={l.stage}
-                        onChange={(e) => handleUpdateLead(l.lead_id, e.target.value, l.notes)}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditLead(l);
+                          setLeadStageInput(l.stage);
+                          setLeadNotesInput(l.notes || "");
+                        }}
+                        className="btn-secondary py-1 px-2.5 text-xs"
                       >
-                        <option value="NEW">NEW</option>
-                        <option value="INTERVIEWED">INTERVIEWED</option>
-                        <option value="PILOT_RFQ">PILOT RFQ</option>
-                        <option value="CONVERTED">CONVERTED</option>
-                        <option value="LOST">LOST</option>
-                      </select>
+                        Edit Stage / Notes
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -472,7 +578,6 @@ export const AdminOperations: React.FC = () => {
       {tab === "finance_campaigns" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Expenses Tracker */}
             <div className="card-surface p-5 space-y-4">
               <h2 className="text-base font-bold text-slate-900">Record Operating Expense</h2>
               <form onSubmit={handleAddExpense} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -523,7 +628,6 @@ export const AdminOperations: React.FC = () => {
               </div>
             </div>
 
-            {/* Growth Campaigns Tracker */}
             <div className="card-surface p-5 space-y-4">
               <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-brand-600" /> Growth & Outreach Campaigns
@@ -628,6 +732,47 @@ export const AdminOperations: React.FC = () => {
             </button>
             <button type="submit" className="btn-primary">
               Save Assignment
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Pilot Lead Modal */}
+      <Modal
+        open={Boolean(editLead)}
+        onClose={() => setEditLead(null)}
+        title={`Update Pilot Lead — ${editLead?.company_name || ""}`}
+      >
+        <form onSubmit={handleSaveLeadEdit} className="space-y-4">
+          <div>
+            <label className="label-text">Pipeline Stage</label>
+            <select
+              className="input-field"
+              value={leadStageInput}
+              onChange={(e) => setLeadStageInput(e.target.value)}
+            >
+              <option value="NEW">NEW</option>
+              <option value="INTERVIEWED">INTERVIEWED</option>
+              <option value="PILOT_RFQ">PILOT RFQ</option>
+              <option value="CONVERTED">CONVERTED</option>
+              <option value="LOST">LOST</option>
+            </select>
+          </div>
+          <div>
+            <label className="label-text">Interview Notes / Purchasing Frequency / AOV</label>
+            <textarea
+              className="input-field min-h-[100px]"
+              placeholder="Record purchasing frequency, supplier challenges, average order value..."
+              value={leadNotesInput}
+              onChange={(e) => setLeadNotesInput(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setEditLead(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              Save Lead Update
             </button>
           </div>
         </form>
