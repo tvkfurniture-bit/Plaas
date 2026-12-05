@@ -311,16 +311,16 @@ export const AdminDashboard: React.FC = () => {
         onClose={() => setVerifyTarget(null)}
         onConfirm={handleConfirmVerify}
         loading={verifying}
-        danger={verifyTarget?.approve === false}
-        title={verifyTarget?.approve ? "Confirm Payment Verification" : "Reject Payment Proof"}
+        danger={verifyTarget ? !verifyTarget.approve : false}
+        title={verifyTarget && verifyTarget.approve ? "Confirm Payment Verification" : "Reject Payment Proof"}
         description={
-          verifyTarget?.approve
+          verifyTarget && verifyTarget.approve
             ? `Mark invoice ${verifyTarget.inv.invoice_number} (${formatINR(
                 verifyTarget.inv.total_inr
               )}) as PAID and activate the associated subscription/report?`
-            : `Reject payment proof for ${verifyTarget?.inv.invoice_number} and return it to UNPAID status?`
+            : `Reject payment proof for ${verifyTarget?.inv.invoice_number || ""} and return it to UNPAID status?`
         }
-        confirmLabel={verifyTarget?.approve ? "Approve & Activate" : "Reject Payment"}
+        confirmLabel={verifyTarget && verifyTarget.approve ? "Approve & Activate" : "Reject Payment"}
       />
     </div>
   );
