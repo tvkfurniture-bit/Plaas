@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileSpreadsheet,
   FileText,
   Mail,
@@ -219,7 +221,6 @@ export const NewRfqPage: React.FC = () => {
       </div>
 
       <form onSubmit={handleSubmitRfq} className="space-y-6">
-        {/* Step 1: Category & Adaptive Technical Specs */}
         <div className="card-surface p-6 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -278,7 +279,6 @@ export const NewRfqPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Dynamic Category-Adaptive Fields */}
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <p className="text-xs font-bold uppercase tracking-wider text-brand-700">
               Dynamic Technical Fields — {category}
@@ -323,7 +323,6 @@ export const NewRfqPage: React.FC = () => {
             />
           </div>
 
-          {/* Dynamic AI Gap Detection Chips */}
           {aiAnalysis && (
             <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
@@ -371,7 +370,6 @@ export const NewRfqPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Step 2: Structured Line Items */}
         <div className="card-surface p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900">Standardised RFQ Line Items</h2>
@@ -478,7 +476,7 @@ export const NewRfqPage: React.FC = () => {
 
 /* ==========================================================================
    2. RFQ PROCUREMENT WORKSPACE (Dynamic Stepper, Multi-Format Quote Intake,
-      Priority Weight Sliders Matrix, Negotiation Simulator & PO Approval)
+      Priority Weight Sliders Matrix, Deviation Drawer & PO Approval)
    ========================================================================== */
 
 type WorkspaceTab = "specs" | "suppliers" | "quotes" | "compare" | "negotiate";
@@ -489,6 +487,7 @@ export const RfqWorkspacePage: React.FC = () => {
   const { showToast } = useToast();
 
   const [workspace, setWorkspace] = useState<RfqWorkspace | null>(null);
+  const [allVisibleSuppliers, setAllVisibleSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("specs");
@@ -525,8 +524,9 @@ export const RfqWorkspacePage: React.FC = () => {
   >([]);
   const [savingQuote, setSavingQuote] = useState(false);
 
-  // Dynamic Comparison Priority Weight Sliders (Client-side interactive ranking)
+  // Dynamic Comparison Priority Weight Sliders + Expandable Line-Item Inspector
   const [weights, setWeights] = useState({ price: 40, compliance: 30, speed: 15, reliability: 15 });
+  const [expandedQuoteId, setExpandedQuoteId] = useState<string>("");
 
   // Negotiation & PO Approval state
   const [selectedQuoteForPo, setSelectedQuoteForPo] = useState<Quotation | null>(null);
@@ -541,8 +541,12 @@ export const RfqWorkspacePage: React.FC = () => {
     setLoading(true);
     setError("");
     try {
-      const ws = await api.getRfqWorkspace(rfqId);
+      const [ws, supList] = await Promise.all([
+        api.getRfqWorkspace(rfqId),
+        api.listSuppliers()
+      ]);
       setWorkspace(ws);
+      setAllVisibleSuppliers(supList);
       setQuoteItemsDraft(
         ws.items.map((it) => ({
           rfq_item_id: it.item_id,
@@ -554,8 +558,10 @@ export const RfqWorkspacePage: React.FC = () => {
           deviation_note: ""
         }))
       );
-      if (ws.shortlisted_suppliers.length > 0 && !quoteSupplierId) {
-        setQuoteSupplierId(ws.shortlisted_suppliers[0].supplier_id);
+      if (ws.shortlisted_suppliers.length > 0) {
+        setQuoteSupplierId((prev) => prev || ws.shortlisted_suppliers[0].supplier_id);
+      } else if (supList.length > 0) {
+        setQuoteSupplierId((prev) => prev || supList[0].supplier_id);
       }
       if (ws.quotations.length > 0) {
         const best = [...ws.quotations].sort((a, b) => Number(b.value_score) - Number(a.value_score))[0];
@@ -567,7 +573,7 @@ export const RfqWorkspacePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [rfqId, quoteSupplierId]);
+  }, [rfqId]);
 
   useEffect(() => {
     loadWorkspace();
@@ -754,7 +760,6 @@ export const RfqWorkspacePage: React.FC = () => {
     }
   };
 
-  // Dynamic Client-Side Weighted Ranking
   const rankedQuotations = useMemo(() => {
     if (!workspace || workspace.quotations.length === 0) return [];
     const quotes = workspace.quotations;
@@ -785,6 +790,21 @@ export const RfqWorkspacePage: React.FC = () => {
       .sort((a, b) => b.dynamicScore - a.dynamicScore);
   }, [workspace, weights]);
 
+  // Live deterministic savings projection for Tab 5
+  const liveSavingsProjection = useMemo(() => {
+    if (!workspace || !selectedQuoteForPo) return { baseline: 0, savings: 0, pct: 0 };
+    const totals = workspace.quotations.map((q) => Number(q.total_landed_cost_inr) || 0);
+    const maxQuote = totals.length > 1 ? Math.max(...totals) : 0;
+    const baseline = Math.max(
+      maxQuote,
+      Number(workspace.rfq.budget_inr) || 0,
+      Number(selectedQuoteForPo.total_landed_cost_inr) || 0
+    );
+    const savings = Math.max(0, Math.round((baseline - negotiatedFinalInr) * 100) / 100);
+    const pct = baseline > 0 ? Math.round((savings / baseline) * 1000) / 10 : 0;
+    return { baseline, savings, pct };
+  }, [workspace, selectedQuoteForPo, negotiatedFinalInr]);
+
   if (loading) return <PageLoader label="Loading RFQ orchestration workspace..." />;
   if (error || !workspace) {
     return (
@@ -803,14 +823,16 @@ export const RfqWorkspacePage: React.FC = () => {
     }
   })();
 
-  const availableSuppliersForQuote =
-    shortlisted_suppliers.length > 0
-      ? shortlisted_suppliers.map((m) => m.supplier).filter((s): s is Supplier => Boolean(s))
-      : matchedSuppliers;
+  // Always populate supplier choices for Tab 3 (Shortlisted first, then all accessible suppliers)
+  const shortlistedIds = new Set(shortlisted_suppliers.map((m) => m.supplier_id));
+  const shortlistedSups = shortlisted_suppliers
+    .map((m) => m.supplier)
+    .filter((s): s is Supplier => Boolean(s));
+  const otherVisibleSups = allVisibleSuppliers.filter((s) => !shortlistedIds.has(s.supplier_id));
+  const availableSuppliersForQuote = [...shortlistedSups, ...otherVisibleSups];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      {/* Top Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <Link
@@ -1135,7 +1157,7 @@ export const RfqWorkspacePage: React.FC = () => {
                 <option value="">-- Select Supplier --</option>
                 {availableSuppliersForQuote.map((s) => (
                   <option key={s.supplier_id} value={s.supplier_id}>
-                    {s.company_name} ({s.city})
+                    {s.company_name} ({s.city}) {shortlistedIds.has(s.supplier_id) ? "[Shortlisted]" : ""}
                   </option>
                 ))}
               </select>
@@ -1294,10 +1316,9 @@ export const RfqWorkspacePage: React.FC = () => {
         </form>
       )}
 
-      {/* TAB 4: DYNAMIC WEIGHTED COMPARISON MATRIX */}
+      {/* TAB 4: DYNAMIC WEIGHTED COMPARISON MATRIX + LINE-ITEM INSPECTOR */}
       {activeTab === "compare" && (
         <div className="space-y-6">
-          {/* Interactive Priority Sliders */}
           <div className="card-surface p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h2 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
@@ -1363,57 +1384,110 @@ export const RfqWorkspacePage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rankedQuotations.map((q, idx) => (
-                    <tr key={q.quote_id} className={idx === 0 ? "bg-emerald-50/40" : ""}>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">
-                            #{idx + 1}
-                          </span>
-                          <div>
-                            <p className="font-bold text-slate-900">
-                              {q.supplier?.company_name || q.supplier_id}
-                            </p>
-                            <p className="text-[11px] font-mono text-slate-500">{q.quote_ref}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <StatusBadge status={q.compliance_status} />
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs">
-                        {formatINR(q.subtotal_inr)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs">
-                        {formatINR(q.packing_freight_inr)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-xs">
-                        {formatINR(q.gst_total_inr)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono text-sm font-extrabold text-slate-900">
-                        {formatINR(q.total_landed_cost_inr)}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-600">
-                        {q.delivery_days}d • {q.payment_terms}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono font-extrabold text-brand-700">
-                        {q.dynamicScore}/100
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedQuoteForPo(q);
-                            setNegotiatedFinalInr(Number(q.total_landed_cost_inr));
-                            setActiveTab("negotiate");
-                          }}
-                          className="btn-secondary py-1.5 px-3 text-xs"
-                        >
-                          Negotiate / Select
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {rankedQuotations.map((q, idx) => {
+                    const isExpanded = expandedQuoteId === q.quote_id;
+                    return (
+                      <React.Fragment key={q.quote_id}>
+                        <tr className={idx === 0 ? "bg-emerald-50/40" : ""}>
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-900 text-white">
+                                #{idx + 1}
+                              </span>
+                              <div>
+                                <p className="font-bold text-slate-900">
+                                  {q.supplier?.company_name || q.supplier_id}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500">{q.quote_ref}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <StatusBadge status={q.compliance_status} />
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-xs">
+                            {formatINR(q.subtotal_inr)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-xs">
+                            {formatINR(q.packing_freight_inr)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-xs">
+                            {formatINR(q.gst_total_inr)}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono text-sm font-extrabold text-slate-900">
+                            {formatINR(q.total_landed_cost_inr)}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs text-slate-600">
+                            {q.delivery_days}d • {q.payment_terms}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono font-extrabold text-brand-700">
+                            {q.dynamicScore}/100
+                          </td>
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedQuoteId(isExpanded ? "" : q.quote_id)
+                              }
+                              className="btn-secondary py-1.5 px-2.5 text-xs"
+                              title="Inspect line-item technical deviations"
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                              Specs
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedQuoteForPo(q);
+                                setNegotiatedFinalInr(Number(q.total_landed_cost_inr));
+                                setActiveTab("negotiate");
+                              }}
+                              className="btn-primary py-1.5 px-3 text-xs"
+                            >
+                              Select
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={9} className="p-4">
+                              <p className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                                Line-Item Technical Compliance & Pricing Breakdown
+                              </p>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                {q.items.map((qi) => (
+                                  <div
+                                    key={qi.q_item_id}
+                                    className="p-3 rounded-lg bg-white border border-slate-200 text-xs space-y-1"
+                                  >
+                                    <div className="flex justify-between items-center gap-2">
+                                      <span className="font-bold text-slate-900">
+                                        {qi.offered_spec || "Offered Item"}
+                                      </span>
+                                      <StatusBadge status={qi.compliance_flag} />
+                                    </div>
+                                    <p className="font-mono text-slate-600">
+                                      Unit: {formatINR(qi.unit_price_inr)} • GST {qi.gst_pct}% • Line
+                                      Total: {formatINR(qi.line_total_inr)}
+                                    </p>
+                                    {qi.deviation_note && (
+                                      <p className="text-amber-800 bg-amber-50 p-1.5 rounded">
+                                        Deviation: {qi.deviation_note}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1509,7 +1583,7 @@ export const RfqWorkspacePage: React.FC = () => {
             )}
           </div>
 
-          {/* Buyer Approval & PO Gate */}
+          {/* Buyer Approval & Live Savings Simulator */}
           <div className="lg:col-span-5 card-surface p-6 space-y-5">
             <h2 className="text-lg font-bold text-slate-900 inline-flex items-center gap-2">
               <ShoppingCart className="w-5 h-5 text-emerald-600" /> Buyer PO Approval Gate
@@ -1539,6 +1613,23 @@ export const RfqWorkspacePage: React.FC = () => {
                     onChange={(e) => setNegotiatedFinalInr(Number(e.target.value))}
                   />
                 </div>
+
+                {/* Live Projected Savings Simulator */}
+                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-emerald-900">Baseline Benchmark:</span>
+                    <span className="font-mono font-semibold text-emerald-950">
+                      {formatINR(liveSavingsProjection.baseline)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="font-bold text-emerald-900">Projected Verified Savings:</span>
+                    <span className="font-mono font-extrabold text-emerald-700">
+                      {formatINR(liveSavingsProjection.savings)} ({liveSavingsProjection.pct}%)
+                    </span>
+                  </div>
+                </div>
+
                 <div>
                   <label className="label-text">Delivery / PO Special Instructions</label>
                   <textarea
@@ -1571,7 +1662,6 @@ export const RfqWorkspacePage: React.FC = () => {
         </div>
       )}
 
-      {/* Confirmation Modals */}
       <ConfirmDialog
         open={dispatchConfirmOpen}
         onClose={() => setDispatchConfirmOpen(false)}
