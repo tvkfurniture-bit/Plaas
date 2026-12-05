@@ -38,7 +38,7 @@ export const AdminAutomationAndSettings: React.FC = () => {
   const [runningJob, setRunningJob] = useState("");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
-  // Super Admin settings form
+  // Super Admin settings form (synced via useEffect when backend config loads)
   const [settingsForm, setSettingsForm] = useState({
     company_legal_name: publicConfig.settings.company_legal_name,
     support_email: publicConfig.settings.support_email,
@@ -52,6 +52,21 @@ export const AdminAutomationAndSettings: React.FC = () => {
     social_youtube: publicConfig.settings.social_youtube
   });
   const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setSettingsForm({
+      company_legal_name: publicConfig.settings.company_legal_name,
+      support_email: publicConfig.settings.support_email,
+      whatsapp_number: publicConfig.settings.whatsapp_number,
+      upi_id: publicConfig.settings.upi_id,
+      bank_details_text: publicConfig.settings.bank_details_text,
+      gst_rate_pct: String(publicConfig.settings.gst_rate_pct),
+      supplier_report_fee_inr: String(publicConfig.settings.supplier_report_fee_inr),
+      social_linkedin: publicConfig.settings.social_linkedin,
+      social_x: publicConfig.settings.social_x,
+      social_youtube: publicConfig.settings.social_youtube
+    });
+  }, [publicConfig.settings]);
 
   // Create Admin account form
   const [adminForm, setAdminForm] = useState({
